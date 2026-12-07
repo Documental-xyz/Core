@@ -138,16 +138,50 @@ export default class MapBoxHandler {
     });
   }
 
+  // ponytail: styles saved by the new Mapbox Studio (2025+) carry a root
+  // "schema" key; mapbox-gl v3 then renders everything but per-layer control
+  // dies (getStyle() empty, setLayoutProperty throws). Fetch the style JSON
+  // ourselves, drop that key and hand the Map constructor a plain object.
+  // Styles without "schema" (old Studio) pass through unchanged. On fetch
+  // failure we fall back to the original value so GL loads it as before.
+  // Upgrade path: drop this once GL handles "schema" styles natively.
+  async resolveStyle(style) {
+    try {
+      if (style && typeof style === 'object') {
+        const inline = structuredClone(style);
+        delete inline.schema;
+        return inline;
+      }
+      if (typeof style !== 'string' || !style) return style;
+      let url = style;
+      if (url.startsWith('mapbox://styles/')) {
+        url = `https://api.mapbox.com/styles/v1/${url.slice('mapbox://styles/'.length)}?access_token=${window.mapBoxToken || mapboxgl.accessToken}`;
+      }
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`style HTTP ${res.status}`);
+      const obj = await res.json();
+      delete obj.schema;
+      return obj;
+    } catch {
+      return style;
+    }
+  }
+
   async initMaps() {
     mapboxgl.accessToken = window.mapBoxToken;
+    const style = await this.resolveStyle(window.mapConfig.style);
+    const mapStyle = () =>
+      style && typeof style === 'object' ? structuredClone(style) : style;
     this.map = new mapboxgl.Map({
       container: this.mapHolder,
       ...window.mapConfig,
+      style: mapStyle(),
     });
     if (this.getHistoryType() !== 'floating') {
       this.mapClone = new mapboxgl.Map({
         container: this.mapHolderClone,
         ...window.mapConfig,
+        style: mapStyle(),
       });
     } else {
       this.mapHolderClone.remove();
