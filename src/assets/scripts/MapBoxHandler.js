@@ -198,6 +198,7 @@ export default class MapBoxHandler {
     this.syncMapVisibility(this.mapWindows[0]);
     this.storeOriginalFilters();
     this.defineLayers();
+    this.hideUncitedSatelliteLayers();
     this.displayLayers(this.initView.layers, true);
     this.adjustFirstViewOnLoad();
     const resizeObserverView = new ResizeObserver(
@@ -421,6 +422,32 @@ export default class MapBoxHandler {
         });
       }
     });
+  }
+
+  // Satellite imagery is opt-in per view: a satellite-sourced layer that no
+  // view cites would otherwise sit on its style default (visible) and ignore
+  // the per-view filters entirely. Hide it at init; citing the layer in any
+  // view list makes it managed (visible there, hidden elsewhere).
+  hideUncitedSatelliteLayers() {
+    const cited = new Set(
+      this.definedLayers.map((entry) =>
+        typeof entry === 'object' && entry !== null ? entry.name : entry
+      )
+    );
+    this.map.getStyle().layers
+      .filter(
+        (layer) =>
+          layer.source === 'mapbox://mapbox.satellite' && !cited.has(layer.id)
+      )
+      .forEach((layer) => {
+        try {
+          this.map.setLayoutProperty(layer.id, 'visibility', 'none');
+          this.mapClone &&
+            this.mapClone.setLayoutProperty(layer.id, 'visibility', 'none');
+        } catch (e) {
+          console.error(`Erro ao esconder layer '${layer.id}':`, e);
+        }
+      });
   }
 
   displayLayers(layers = [], show = false) {
